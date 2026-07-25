@@ -9,3 +9,7 @@ venv/
 # 도구가 만들어내는 것들
 libs/
 *.orig
+
+# 내부 작업 문서 — 로컬에만 두고 공개하지 않는다
+PROGRESS.md
+SPEC.md
