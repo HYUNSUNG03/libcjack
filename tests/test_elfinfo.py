@@ -1,4 +1,4 @@
-"""ELF 헤더 읽기와 glibc 배너 추출 테스트."""
+"""ELF header reading and glibc banner extraction."""
 
 import pytest
 
@@ -35,7 +35,7 @@ def test_aarch64(tmp_path):
 def test_not_an_elf(tmp_path):
     path = tmp_path / "text"
     path.write_bytes(b"#!/bin/sh\necho hi\n")
-    with pytest.raises(LibcjackError, match="ELF"):
+    with pytest.raises(LibcjackError, match="not an ELF"):
         read_elf_info(path)
 
 
@@ -47,12 +47,12 @@ def test_too_short(tmp_path):
 
 
 def test_unsupported_arch(tmp_path):
-    with pytest.raises(LibcjackError, match="지원하지 않는"):
+    with pytest.raises(LibcjackError, match="unsupported architecture"):
         read_elf_info(make_elf(tmp_path, 2, 0xF3))  # riscv
 
 
 def test_banner_carries_distro_revision(tmp_path):
-    """upstream 버전은 2.27로 같아도 리비전이 다르면 다른 libc다."""
+    """Same upstream version, different revision, different libc."""
     banner = b"GNU C Library (Ubuntu GLIBC 2.27-3ubuntu1) stable release version 2.27."
     path = tmp_path / "libc.so.6"
     path.write_bytes(b"\x00" * 32 + banner + b"\x00" * 32)

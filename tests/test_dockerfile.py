@@ -1,4 +1,4 @@
-"""Dockerfile 파서 테스트. 도커 데몬 없이 돈다."""
+"""Dockerfile parsing. Runs without a Docker daemon."""
 
 from pathlib import Path
 
@@ -20,7 +20,7 @@ def test_simple_from(tmp_path):
 
 
 def test_comments_and_blank_lines_ignored(tmp_path):
-    path = write(tmp_path, "# 챌린지 이미지\n\n  from  ubuntu:20.04  \n")
+    path = write(tmp_path, "# challenge image\n\n  from  ubuntu:20.04  \n")
     assert parse_base_image(path) == "ubuntu:20.04"
 
 
@@ -75,7 +75,7 @@ def test_missing_file_raises(tmp_path):
 
 
 def test_plain_install_is_not_flagged(tmp_path):
-    """apt-get update/install 자체는 libc를 안 바꾼다. 경고하면 노이즈만 된다."""
+    """apt-get update/install alone does not move libc; warning would be noise."""
     path = write(
         tmp_path, "FROM ubuntu:18.04\nRUN apt-get update && apt-get install -y socat\n"
     )
@@ -89,9 +89,9 @@ def test_upgrade_is_flagged(tmp_path):
 
 def test_explicit_libc6_is_flagged(tmp_path):
     path = write(tmp_path, "FROM ubuntu:18.04\nRUN apt-get install -y libc6\n")
-    assert "libc6 직접 설치" in scan_libc_risk(path)
+    assert "explicit libc6 install" in scan_libc_risk(path)
 
 
 def test_risk_only_scans_run_lines(tmp_path):
-    path = write(tmp_path, "FROM ubuntu:18.04\n# apt-get upgrade 하지 말 것\nCMD [\"/chall\"]\n")
+    path = write(tmp_path, "FROM ubuntu:18.04\n# do not apt-get upgrade\nCMD [\"/chall\"]\n")
     assert scan_libc_risk(path) == []

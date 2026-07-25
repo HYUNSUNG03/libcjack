@@ -1,8 +1,8 @@
-"""Dockerfile에서 베이스 이미지를 알아낸다.
+"""Work out which base image a Dockerfile sits on.
 
-빌드하지 않고 `FROM` 줄만 읽는 게 기본 동작이다. 대부분의 CTF Dockerfile은
-libc를 건드리지 않으므로(socat 정도만 깐다) 베이스 이미지의 libc가 곧 정답이고,
-빌드는 순수한 낭비다.
+Reading the `FROM` line without building is the default. Most CTF Dockerfiles
+never touch libc -- they install socat and copy a binary in -- so the base
+image's libc is already the right answer and a build is pure waste.
 """
 
 from __future__ import annotations
@@ -18,21 +18,23 @@ _ARG_RE = re.compile(
 _FROM_RE = re.compile(r"^\s*FROM\s+(?P<rest>.+)$", re.IGNORECASE)
 _VAR_RE = re.compile(r"\$\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|\$(?P<bare>[A-Za-z_][A-Za-z0-9_]*)")
 
-# libc 자체를 바꿀 수 있는 명령들. 이게 보이면 `--build` 없이는 틀린 libc를 준다.
-# `apt-get update`는 패키지 목록만 갱신하므로 여기 없다 — 실제로 올리는 건
-# upgrade 계열과 libc6 명시적 설치다.
+# Commands that can replace libc itself. Without --build these mean the base
+# image will hand back the wrong libc.
+#
+# `apt-get update` is deliberately absent: it only refreshes package lists.
+# What actually moves libc is the upgrade family and installing libc6 outright.
 _LIBC_RISK = [
     (re.compile(r"\bapt(-get)?\s+.*\bdist-upgrade\b"), "apt-get dist-upgrade"),
     (re.compile(r"\bapt(-get)?\s+.*\bupgrade\b"), "apt-get upgrade"),
-    (re.compile(r"\blibc6\b"), "libc6 직접 설치"),
+    (re.compile(r"\blibc6\b"), "explicit libc6 install"),
     (re.compile(r"\bapk\s+upgrade\b"), "apk upgrade"),
     (re.compile(r"\b(yum|dnf)\s+.*\b(update|upgrade)\b"), "yum/dnf update"),
-    (re.compile(r"\bglibc\b"), "glibc 직접 설치"),
+    (re.compile(r"\bglibc\b"), "explicit glibc install"),
 ]
 
 
 def _logical_lines(text: str) -> list[str]:
-    """주석을 버리고 백슬래시 줄바꿈을 이어붙여 논리적인 한 줄로 만든다."""
+    """Drop comments and join backslash continuations into single lines."""
     lines: list[str] = []
     buffer = ""
     for raw in text.splitlines():
@@ -58,13 +60,13 @@ def _expand(text: str, args: dict[str, str]) -> str:
 
 
 def parse_base_image(path: Path) -> str:
-    """Dockerfile이 최종적으로 깔고 앉는 베이스 이미지를 돌려준다.
+    """Return the image the Dockerfile ultimately runs on.
 
-    멀티스테이지면 마지막 `FROM`이 실행 이미지다. 그 FROM이 앞 스테이지를
-    이름으로 참조하면 실제 이미지가 나올 때까지 거슬러 올라간다.
+    In a multi-stage build the last `FROM` is the runtime stage. If that stage
+    refers to an earlier one by name, walk back until a real image turns up.
     """
     if not path.is_file():
-        raise LibcjackError(f"Dockerfile을 찾을 수 없습니다: {path}")
+        raise LibcjackError(f"No Dockerfile at {path}")
 
     args: dict[str, str] = {}
     stages: dict[str, str] = {}
@@ -90,7 +92,7 @@ def parse_base_image(path: Path) -> str:
         last_image = image
 
     if last_image is None:
-        raise LibcjackError(f"{path} 에서 FROM 줄을 찾지 못했습니다.")
+        raise LibcjackError(f"No FROM line found in {path}")
 
     seen: set[str] = set()
     while last_image in stages and last_image not in seen:
@@ -101,7 +103,7 @@ def parse_base_image(path: Path) -> str:
 
 
 def scan_libc_risk(path: Path) -> list[str]:
-    """libc를 바꿀 수 있는 명령을 찾아 이름 목록으로 돌려준다."""
+    """List the libc-moving commands this Dockerfile contains, if any."""
     found: list[str] = []
     for line in _logical_lines(path.read_text(encoding="utf-8", errors="replace")):
         if not re.match(r"^\s*RUN\b", line, re.IGNORECASE):
